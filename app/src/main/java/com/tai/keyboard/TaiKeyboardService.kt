@@ -2,14 +2,14 @@
 package com.tai.keyboard
 
 import android.inputmethodservice.InputMethodService
-import android.view.View
-import android.view.Gravity
-import android.view.HapticFeedbackConstants
-import android.view.inputmethod.EditorInfo
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -47,11 +47,16 @@ class TaiKeyboardService : InputMethodService() {
         get() = prefs.getString("keyboard_height", "Normal") ?: "Normal"
         set(value) = prefs.edit().putString("keyboard_height", value).apply()
 
+    private var toneGenerator: ToneGenerator? = null
+
     private data class Palette(
         val background: Int,
         val key: Int,
         val text: Int
     )
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 
     private fun palette(): Palette {
         return when (selectedTheme) {
@@ -110,18 +115,6 @@ class TaiKeyboardService : InputMethodService() {
         }
     }
 
-    private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density).toInt()
-
-    override fun onCreateInputView(): View {
-        root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(5), dp(5), dp(5), dp(5))
-        }
-        render()
-        return root
-    }
-
     private fun keyHeight(): Int {
         return when (keyboardSize) {
             "Small" -> 36
@@ -137,19 +130,61 @@ class TaiKeyboardService : InputMethodService() {
         }
     }
 
+    override fun onCreate() {
+        super.onCreate()
+        if (soundEnabled) initializeSound()
+    }
+
+    private fun initializeSound() {
+        if (toneGenerator == null) {
+            try {
+                toneGenerator = ToneGenerator(
+                    AudioManager.STREAM_SYSTEM,
+                    30
+                )
+            } catch (_: Exception) {
+                toneGenerator = null
+            }
+        }
+    }
+
     private fun feedback(view: View) {
         if (soundEnabled) {
+            initializeSound()
             try {
-                val tone = ToneGenerator(AudioManager.STREAM_SYSTEM, 30)
-                tone.startTone(ToneGenerator.TONE_PROP_BEEP, 35)
-                view.postDelayed({ tone.release() }, 100)
+                toneGenerator?.startTone(
+                    ToneGenerator.TONE_PROP_BEEP,
+                    35
+                )
             } catch (_: Exception) {
             }
         }
 
         if (vibrationEnabled) {
-            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            view.performHapticFeedback(
+                HapticFeedbackConstants.KEYBOARD_TAP
+            )
         }
+    }
+
+    override fun onCreateInputView(): View {
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+        }
+
+        render()
+        return root
+    }
+
+    override fun onStartInput(
+        attribute: EditorInfo?,
+        restarting: Boolean
+    ) {
+        super.onStartInput(attribute, restarting)
+        numbers = false
+        shift = false
+        page = "keyboard"
     }
 
     private fun button(
@@ -164,7 +199,7 @@ class TaiKeyboardService : InputMethodService() {
             textSize = 14f
             isAllCaps = false
             setTextColor(palette().text)
-            this.background = shape(color)
+            background = shape(color)
             setPadding(dp(2), 0, dp(2), 0)
 
             setOnClickListener {
@@ -175,19 +210,27 @@ class TaiKeyboardService : InputMethodService() {
 
         parent.addView(
             b,
-            LinearLayout.LayoutParams(0, dp(keyHeight()), weight).apply {
+            LinearLayout.LayoutParams(
+                0,
+                dp(keyHeight()),
+                weight
+            ).apply {
                 setMargins(dp(2), dp(2), dp(2), dp(2))
             }
         )
     }
 
-    private fun panelButton(label: String, action: () -> Unit) {
+    private fun panelButton(
+        label: String,
+        action: () -> Unit
+    ) {
         val b = Button(this).apply {
             text = label
             textSize = 14f
             isAllCaps = false
             setTextColor(palette().text)
-            this.background = shape(palette().key)
+            background = shape(palette().key)
+
             setOnClickListener {
                 feedback(this)
                 action()
@@ -217,7 +260,10 @@ class TaiKeyboardService : InputMethodService() {
         )
     }
 
-    private fun row(labels: List<String>, action: (String) -> Unit) {
+    private fun row(
+        labels: List<String>,
+        action: (String) -> Unit
+    ) {
         val line = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -261,6 +307,8 @@ class TaiKeyboardService : InputMethodService() {
     }
 
     private fun render() {
+        if (!::root.isInitialized) return
+
         root.removeAllViews()
         root.setBackgroundColor(palette().background)
         header()
@@ -271,6 +319,7 @@ class TaiKeyboardService : InputMethodService() {
             "preview" -> previewPage()
             "emoji" -> emojiPage()
             "symbols" -> symbolsPage()
+            "about" -> aboutPage()
             else -> {
                 if (numbers) numberPage()
                 else if (bangla) banglaPage()
@@ -307,6 +356,7 @@ class TaiKeyboardService : InputMethodService() {
 
         panelButton("Key Sound: ${if (soundEnabled) "ON" else "OFF"}") {
             soundEnabled = !soundEnabled
+            if (soundEnabled) initializeSound()
             render()
         }
 
@@ -342,6 +392,11 @@ class TaiKeyboardService : InputMethodService() {
 
         panelButton("Keyboard Preview") {
             page = "preview"
+            render()
+        }
+
+        panelButton("About TAI Keyboard") {
+            page = "about"
             render()
         }
 
@@ -392,6 +447,22 @@ class TaiKeyboardService : InputMethodService() {
         }
     }
 
+    private fun aboutPage() {
+        heading("About TAI Keyboard")
+
+        heading("The World in Your Keyboard")
+        heading("Version 6.0")
+        heading("English & Bengali Keyboard")
+        heading("Themes • Emoji • Symbols")
+        heading("Customizable Keyboard Settings")
+        heading("AI features are not included")
+
+        panelButton("Back to Settings") {
+            page = "settings"
+            render()
+        }
+    }
+
     private fun englishPage() {
         row(listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p")) {
             type(if (shift) it.uppercase() else it)
@@ -410,9 +481,10 @@ class TaiKeyboardService : InputMethodService() {
             render()
         }
 
-        listOf("z", "x", "c", "v", "b", "n", "m").forEach {
-            button(line, if (shift) it.uppercase() else it) {
-                type(if (shift) it.uppercase() else it)
+        listOf("z", "x", "c", "v", "b", "n", "m").forEach { key ->
+            button(line, if (shift) key.uppercase() else key) {
+                type(if (shift) key.uppercase() else key)
+
                 if (shift) {
                     shift = false
                     render()
@@ -420,7 +492,10 @@ class TaiKeyboardService : InputMethodService() {
             }
         }
 
-        button(line, "⌫", 1.3f, accent()) { backspace() }
+        button(line, "⌫", 1.3f, accent()) {
+            backspace()
+        }
+
         root.addView(line)
     }
 
@@ -431,11 +506,14 @@ class TaiKeyboardService : InputMethodService() {
         row(listOf("ন", "প", "ফ", "ব", "ভ", "ম", "য", "র", "ল")) { type(it) }
         row(listOf("শ", "ষ", "স", "হ", "ড়", "ঢ়", "য়", "ং", "ঃ")) { type(it) }
         row(listOf("্", "া", "ি", "ী", "ু", "ূ", "ে", "ৈ", "ো", "ৌ")) { type(it) }
+        row(listOf("ৎ", "ঁ", "ৗ", "ৠ", "ৡ")) { type(it) }
     }
 
     private fun numberPage() {
         row(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")) { type(it) }
+
         row(listOf("@", "#", "$", "%", "&", "-", "+", "(", ")", "/")) { type(it) }
+
         row(listOf("*", "\"", "'", ":", ";", "!", "?", "=", "_", "⌫")) {
             if (it == "⌫") backspace() else type(it)
         }
@@ -519,7 +597,25 @@ class TaiKeyboardService : InputMethodService() {
     }
 
     private fun backspace() {
-        currentInputConnection?.deleteSurroundingText(1, 0)
+        val connection = currentInputConnection ?: return
+
+        val before = connection.getTextBeforeCursor(2, 0)
+
+        if (!before.isNullOrEmpty()) {
+            val last = before.last()
+
+            val deleteLength = when {
+                last.isSurrogate() && before.length >= 2 -> 2
+                last.code in 0x09C1..0x09C4 -> 1
+                last.code in 0x09BE..0x09C0 -> 1
+                last.code == 0x09CD -> 1
+                else -> 1
+            }
+
+            connection.deleteSurroundingText(deleteLength, 0)
+        } else {
+            connection.deleteSurroundingText(1, 0)
+        }
     }
 
     private fun enterAction() {
@@ -536,5 +632,15 @@ class TaiKeyboardService : InputMethodService() {
         } else {
             type("\n")
         }
+    }
+
+    override fun onDestroy() {
+        try {
+            toneGenerator?.release()
+        } catch (_: Exception) {
+        }
+
+        toneGenerator = null
+        super.onDestroy()
     }
 }
