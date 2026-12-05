@@ -72,7 +72,7 @@ class TaiKeyboardService : InputMethodService() {
                 textSize = 12f
                 isAllCaps = false
                 setTextColor(textColor)
-                background = makeBackground(keyColor)
+               this.background = makeBackground(keyColor)
                 setOnClickListener { action() }
             }
             toolbar.addView(button, LinearLayout.LayoutParams(0,42,1f).apply {
@@ -105,7 +105,7 @@ class TaiKeyboardService : InputMethodService() {
                 text = emoji
                 textSize = 18f
                 setPadding(0,0,0,0)
-                background = makeBackground(keyColor)
+               this.background = makeBackground(keyColor)
                 setOnClickListener {
                     currentInputConnection?.commitText(emoji,1)
                 }
@@ -142,7 +142,7 @@ class TaiKeyboardService : InputMethodService() {
                     setPadding(0,0,0,0)
                     typeface = Typeface.DEFAULT_BOLD
 
-                    background = makeBackground(
+                    this.background = makeBackground(
                         when (key) {
                             "⇧","⌫","↵","?123","ABC","বাংলা","English" -> accent
                             else -> keyColor
@@ -180,7 +180,7 @@ class TaiKeyboardService : InputMethodService() {
                 textSize = 12f
                 isAllCaps = false
                 setTextColor(textColor)
-                background = makeBackground(keyColor)
+                this.background = makeBackground(keyColor)
                 setOnClickListener { action() }
             }
             bottom.addView(button,LinearLayout.LayoutParams(0,45,weight).apply {
