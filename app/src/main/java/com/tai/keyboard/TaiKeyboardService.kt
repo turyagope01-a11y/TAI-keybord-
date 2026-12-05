@@ -344,7 +344,7 @@ class TaiKeyboardService : InputMethodService() {
         val search = EditText(this).apply {
             hint = "Search emoji"
             textSize = 15f
-            singleLine = true
+            setSingleLine(true)
             setTextColor(ink)
             setHintTextColor(if (darkMode) Color.LTGRAY else Color.GRAY)
             setPadding(dp(12), 0, dp(12), 0)
