@@ -4,9 +4,12 @@ package com.tai.keyboard
 import android.inputmethodservice.InputMethodService
 import android.view.View
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.inputmethod.EditorInfo
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -19,6 +22,8 @@ class TaiKeyboardService : InputMethodService() {
     private var isNumber = false
     private var isShift = false
     private var showThemes = false
+    private var showSettings = false
+    private var showEmoji = false
 
     private val prefs by lazy {
         getSharedPreferences("tai_keyboard_prefs", MODE_PRIVATE)
@@ -28,6 +33,24 @@ class TaiKeyboardService : InputMethodService() {
         get() = prefs.getString("theme", "Dark") ?: "Dark"
         set(value) {
             prefs.edit().putString("theme", value).apply()
+        }
+
+    private var keySound: Boolean
+        get() = prefs.getBoolean("key_sound", false)
+        set(value) {
+            prefs.edit().putBoolean("key_sound", value).apply()
+        }
+
+    private var keyVibration: Boolean
+        get() = prefs.getBoolean("key_vibration", false)
+        set(value) {
+            prefs.edit().putBoolean("key_vibration", value).apply()
+        }
+
+    private var keyboardHeight: String
+        get() = prefs.getString("keyboard_height", "Normal") ?: "Normal"
+        set(value) {
+            prefs.edit().putString("keyboard_height", value).apply()
         }
 
     private data class Theme(
@@ -60,6 +83,20 @@ class TaiKeyboardService : InputMethodService() {
                 Color.rgb(40, 190, 210)
             )
 
+            "Rose" -> Theme(
+                Color.rgb(55, 25, 40),
+                Color.rgb(95, 48, 68),
+                Color.WHITE,
+                Color.rgb(255, 115, 160)
+            )
+
+            "Green" -> Theme(
+                Color.rgb(20, 42, 32),
+                Color.rgb(42, 75, 55),
+                Color.WHITE,
+                Color.rgb(90, 200, 130)
+            )
+
             else -> Theme(
                 Color.rgb(18, 20, 32),
                 Color.rgb(43, 46, 62),
@@ -72,6 +109,14 @@ class TaiKeyboardService : InputMethodService() {
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
 
+    private fun heightValue(): Int {
+        return when (keyboardHeight) {
+            "Small" -> 230
+            "Large" -> 330
+            else -> 280
+        }
+    }
+
     override fun onCreateInputView(): View {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -82,10 +127,30 @@ class TaiKeyboardService : InputMethodService() {
         return root
     }
 
-    private fun makeBackground(color: Int, radius: Int = 9): GradientDrawable {
+    private fun makeBackground(
+        color: Int,
+        radius: Int = 9
+    ): GradientDrawable {
         return GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(radius).toFloat()
+        }
+    }
+
+    private fun playKeyFeedback(view: View) {
+        if (keySound) {
+            try {
+                val tone = ToneGenerator(AudioManager.STREAM_SYSTEM, 35)
+                tone.startTone(ToneGenerator.TONE_PROP_BEEP, 35)
+                view.postDelayed({ tone.release() }, 100)
+            } catch (_: Exception) {
+            }
+        }
+
+        if (keyVibration) {
+            view.performHapticFeedback(
+                HapticFeedbackConstants.KEYBOARD_TAP
+            )
         }
     }
 
@@ -103,40 +168,19 @@ class TaiKeyboardService : InputMethodService() {
             isAllCaps = false
             this.background = makeBackground(color)
             setPadding(dp(2), 0, dp(2), 0)
-            setOnClickListener { action() }
+
+            setOnClickListener {
+                playKeyFeedback(this)
+                action()
+            }
         }
 
         val params = LinearLayout.LayoutParams(
             0,
-            dp(47),
+            dp(43),
             weight
         ).apply {
-            setMargins(dp(2), dp(3), dp(2), dp(3))
-        }
-
-        parent.addView(button, params)
-    }
-
-    private fun addTextButton(
-        parent: LinearLayout,
-        label: String,
-        action: () -> Unit
-    ) {
-        val button = TextView(this).apply {
-            text = label
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setTextColor(theme().text)
-            background = makeBackground(theme().key)
-            setOnClickListener { action() }
-        }
-
-        val params = LinearLayout.LayoutParams(
-            0,
-            dp(40),
-            1f
-        ).apply {
-            setMargins(dp(3), dp(3), dp(3), dp(3))
+            setMargins(dp(2), dp(2), dp(2), dp(2))
         }
 
         parent.addView(button, params)
@@ -160,10 +204,49 @@ class TaiKeyboardService : InputMethodService() {
         root.addView(row)
     }
 
+    private fun addPanelButton(
+        label: String,
+        action: () -> Unit
+    ) {
+        val button = Button(this).apply {
+            text = label
+            textSize = 15f
+            isAllCaps = false
+            setTextColor(theme().text)
+            this.background = makeBackground(theme().key)
+            setOnClickListener {
+                action()
+            }
+        }
+
+        root.addView(
+            button,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(43)
+            ).apply {
+                setMargins(dp(5), dp(3), dp(5), dp(3))
+            }
+        )
+    }
+
+    private fun addHeading(textValue: String) {
+        val heading = TextView(this).apply {
+            text = textValue
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(theme().text)
+            setPadding(0, dp(8), 0, dp(8))
+        }
+
+        root.addView(heading)
+    }
+
     private fun renderKeyboard() {
         root.removeAllViews()
-
         root.setBackgroundColor(theme().background)
+
+        root.minimumHeight = dp(heightValue())
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -180,105 +263,107 @@ class TaiKeyboardService : InputMethodService() {
 
         header.addView(
             title,
-            LinearLayout.LayoutParams(0, dp(42), 1f)
+            LinearLayout.LayoutParams(0, dp(40), 1f)
         )
 
-        addButton(
-            header,
-            "Themes",
-            1f,
-            theme().accent
-        ) {
-            showThemes = !showThemes
+        addButton(header, "⚙", 0.8f, theme().accent) {
+            showSettings = true
+            showThemes = false
+            showEmoji = false
+            renderKeyboard()
+        }
+
+        addButton(header, "Themes", 1.3f) {
+            showThemes = true
+            showSettings = false
+            showEmoji = false
             renderKeyboard()
         }
 
         root.addView(header)
 
-        if (showThemes) {
-            renderThemePanel()
-            return
+        when {
+            showSettings -> renderSettings()
+            showThemes -> renderThemePanel()
+            showEmoji -> renderEmojiPanel()
+            isNumber -> renderNumberKeyboard()
+            isBangla -> renderBanglaKeyboard()
+            else -> renderEnglishKeyboard()
         }
 
-        if (isNumber) {
-            renderNumberKeyboard()
-        } else if (isBangla) {
-            renderBanglaKeyboard()
-        } else {
-            renderEnglishKeyboard()
+        if (!showSettings && !showThemes) {
+            renderBottomBar()
         }
-
-        renderBottomBar()
     }
 
     private fun renderThemePanel() {
-        val heading = TextView(this).apply {
-            text = "Choose Your Theme"
-            textSize = 17f
-            setTextColor(theme().text)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(12))
-        }
+        addHeading("Choose Your Theme")
 
-        root.addView(heading)
+        listOf(
+            "Dark", "Light", "Purple",
+            "Ocean", "Rose", "Green"
+        ).forEach { name ->
 
-        listOf("Dark", "Light", "Purple", "Ocean").forEach { name ->
             val selected = currentTheme == name
 
-            val button = Button(this).apply {
-                text = if (selected) "✓  $name" else name
-                textSize = 16f
-                isAllCaps = false
-                setTextColor(Color.WHITE)
-                this.background = makeBackground(
-                    when (name) {
-                        "Light" -> Color.rgb(80, 100, 190)
-                        "Purple" -> Color.rgb(110, 65, 160)
-                        "Ocean" -> Color.rgb(20, 125, 155)
-                        else -> Color.rgb(45, 50, 75)
-                    }
-                )
-                setOnClickListener {
-                    currentTheme = name
-                    renderKeyboard()
-                }
-            }
-
-            root.addView(
-                button,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(45)
-                ).apply {
-                    setMargins(dp(8), dp(4), dp(8), dp(4))
-                }
-            )
-        }
-
-        val back = Button(this).apply {
-            text = "Back to Keyboard"
-            isAllCaps = false
-            setOnClickListener {
-                showThemes = false
+            addPanelButton(
+                (if (selected) "✓  " else "") + name
+            ) {
+                currentTheme = name
                 renderKeyboard()
             }
         }
 
-        root.addView(
-            back,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(45)
-            )
-        )
+        addPanelButton("Back to Keyboard") {
+            showThemes = false
+            renderKeyboard()
+        }
+    }
+
+    private fun renderSettings() {
+        addHeading("Keyboard Settings")
+
+        addPanelButton(
+            "Key Sound: " + if (keySound) "ON" else "OFF"
+        ) {
+            keySound = !keySound
+            renderKeyboard()
+        }
+
+        addPanelButton(
+            "Key Vibration: " + if (keyVibration) "ON" else "OFF"
+        ) {
+            keyVibration = !keyVibration
+            renderKeyboard()
+        }
+
+        addHeading("Keyboard Height")
+
+        listOf("Small", "Normal", "Large").forEach { size ->
+            addPanelButton(
+                (if (keyboardHeight == size) "✓  " else "") + size
+            ) {
+                keyboardHeight = size
+                renderKeyboard()
+            }
+        }
+
+        addPanelButton("Back to Keyboard") {
+            showSettings = false
+            renderKeyboard()
+        }
     }
 
     private fun renderEnglishKeyboard() {
-        addRow(listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p")) {
+        addRow(
+            listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p")
+        ) {
             typeText(if (isShift) it.uppercase() else it)
         }
 
-        addRow(listOf("a", "s", "d", "f", "g", "h", "j", "k", "l")) {
+        addRow(
+            listOf("a", "s", "d", "f", "g", "h", "j", "k", "l")
+        ) {
             typeText(if (isShift) it.uppercase() else it)
         }
 
@@ -294,6 +379,7 @@ class TaiKeyboardService : InputMethodService() {
         listOf("z", "x", "c", "v", "b", "n", "m").forEach {
             addButton(row, if (isShift) it.uppercase() else it) {
                 typeText(if (isShift) it.uppercase() else it)
+
                 if (isShift) {
                     isShift = false
                     renderKeyboard()
@@ -309,64 +395,135 @@ class TaiKeyboardService : InputMethodService() {
     }
 
     private fun renderBanglaKeyboard() {
-        addRow(listOf("অ", "আ", "ই", "ঈ", "উ", "ঊ", "এ", "ঐ", "ও", "ঔ")) {
+        addRow(
+            listOf("অ", "আ", "ই", "ঈ", "উ", "ঊ", "এ", "ঐ", "ও", "ঔ")
+        ) {
             typeText(it)
         }
 
-        addRow(listOf("ক", "খ", "গ", "ঘ", "চ", "ছ", "জ", "ঝ", "ঞ")) {
+        addRow(
+            listOf("ক", "খ", "গ", "ঘ", "চ", "ছ", "জ", "ঝ", "ঞ")
+        ) {
             typeText(it)
         }
 
-        addRow(listOf("ট", "ঠ", "ড", "ঢ", "ণ", "ত", "থ", "দ", "ধ")) {
+        addRow(
+            listOf("ট", "ঠ", "ড", "ঢ", "ণ", "ত", "থ", "দ", "ধ")
+        ) {
             typeText(it)
         }
 
-        addRow(listOf("ন", "প", "ফ", "ব", "ভ", "ম", "য", "র", "ল")) {
+        addRow(
+            listOf("ন", "প", "ফ", "ব", "ভ", "ম", "য", "র", "ল")
+        ) {
             typeText(it)
         }
 
-        addRow(listOf("শ", "ষ", "স", "হ", "ড়", "ঢ়", "য়", "ং", "ঃ")) {
+        addRow(
+            listOf("শ", "ষ", "স", "হ", "ড়", "ঢ়", "য়", "ং", "ঃ")
+        ) {
             typeText(it)
         }
 
-        addRow(listOf("্", "া", "ি", "ী", "ু", "ূ", "ে", "ৈ", "ো", "ৌ")) {
+        addRow(
+            listOf("্", "া", "ি", "ী", "ু", "ূ", "ে", "ৈ", "ো", "ৌ")
+        ) {
             typeText(it)
         }
     }
 
     private fun renderNumberKeyboard() {
-        addRow(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")) {
+        addRow(
+            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+        ) {
             typeText(it)
         }
 
-        addRow(listOf("@", "#", "$", "%", "&", "-", "+", "(", ")", "/")) {
+        addRow(
+            listOf("@", "#", "$", "%", "&", "-", "+", "(", ")", "/")
+        ) {
             typeText(it)
         }
 
-        addRow(listOf("*", "\"", "'", ":", ";", "!", "?", "=", "_", "⌫")) {
+        addRow(
+            listOf("*", "\"", "'", ":", ";", "!", "?", "=", "_", "⌫")
+        ) {
             if (it == "⌫") backspace() else typeText(it)
+        }
+
+        addPanelButton("More Symbols") {
+            renderSymbols()
         }
     }
 
-    private fun renderBottomBar() {
-        val emojiRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+    private fun renderSymbols() {
+        root.removeAllViews()
+        root.setBackgroundColor(theme().background)
+
+        addHeading("Symbols")
+
+        addRow(
+            listOf("~", "`", "|", "•", "√", "π", "÷", "×", "€", "£")
+        ) {
+            typeText(it)
         }
 
-        listOf("😀", "😂", "❤️", "👍", "🙏", "🔥").forEach {
-            addButton(emojiRow, it) {
+        addRow(
+            listOf("^", "°", "=", "{", "}", "[", "]", "<", ">", "©")
+        ) {
+            typeText(it)
+        }
+
+        addRow(
+            listOf("®", "™", "✓", "٪", "৳", "¥", "¢", "§", "±", "∞")
+        ) {
+            typeText(it)
+        }
+
+        addPanelButton("Back to Keyboard") {
+            renderKeyboard()
+        }
+    }
+
+    private fun renderEmojiPanel() {
+        addHeading("Emoji Collection")
+
+        val emojis = listOf(
+            "😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣",
+            "😊", "😍", "🥰", "😘", "😎", "🤔", "😭", "😴",
+            "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍",
+            "👍", "👎", "👏", "🙏", "🤝", "💪", "🔥", "⭐",
+            "🎉", "🎂", "🌹", "🌸", "🌍", "☀️", "🌙", "⚽"
+        )
+
+        emojis.chunked(8).forEach { group ->
+            addRow(group) {
                 typeText(it)
             }
         }
 
-        root.addView(emojiRow)
+        addPanelButton("Back to Keyboard") {
+            showEmoji = false
+            renderKeyboard()
+        }
+    }
 
+    private fun renderBottomBar() {
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
 
-        addButton(bottom, if (isNumber) "ABC" else "?123", 1.1f) {
+        addButton(bottom, "😀", 0.9f) {
+            showEmoji = true
+            renderKeyboard()
+        }
+
+        addButton(
+            bottom,
+            if (isNumber) "ABC" else "?123",
+            1.1f
+        ) {
             isNumber = !isNumber
             renderKeyboard()
         }
@@ -374,7 +531,7 @@ class TaiKeyboardService : InputMethodService() {
         addButton(
             bottom,
             if (isBangla) "EN" else "বাংলা",
-            1.4f,
+            1.3f,
             theme().accent
         ) {
             isBangla = !isBangla
@@ -382,15 +539,15 @@ class TaiKeyboardService : InputMethodService() {
             renderKeyboard()
         }
 
-        addButton(bottom, "Space", 3f) {
+        addButton(bottom, "Space", 2.4f) {
             typeText(" ")
         }
 
-        addButton(bottom, ".", 0.8f) {
+        addButton(bottom, ".", 0.7f) {
             typeText(".")
         }
 
-        addButton(bottom, "↵", 1f, theme().accent) {
+        addButton(bottom, "↵", 0.9f, theme().accent) {
             enterAction()
         }
 
@@ -407,10 +564,13 @@ class TaiKeyboardService : InputMethodService() {
 
     private fun enterAction() {
         val info = currentInputEditorInfo
-        val action = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
+
+        val action = info?.imeOptions
+            ?.and(EditorInfo.IME_MASK_ACTION)
             ?: EditorInfo.IME_ACTION_NONE
 
-        if (action != EditorInfo.IME_ACTION_NONE &&
+        if (
+            action != EditorInfo.IME_ACTION_NONE &&
             action != EditorInfo.IME_ACTION_UNSPECIFIED
         ) {
             currentInputConnection?.performEditorAction(action)
